@@ -3,8 +3,8 @@ on:
   push:
     branches: [main]
     paths:
-      - 'tools/fix_character_v2.py'
-      - 'tools/fix_startup_v3.py'
+      - 'tools/restore_original_v4.py'
+      - 'tools/original_fbx.delta.b64'
       - '.github/workflows/windows.yml'
   release:
     types: [published]
@@ -53,8 +53,7 @@ jobs:
           for clip in idle walk run jump run_jump; do
             test -s "assets/animations/$clip.fbx"
           done
-          python3 "$GITHUB_WORKSPACE/tools/fix_character_v2.py" "$GAME_DIR"
-          python3 "$GITHUB_WORKSPACE/tools/fix_startup_v3.py" "$GAME_DIR"
+          python3 "$GITHUB_WORKSPACE/tools/restore_original_v4.py" "$GAME_DIR"
       - name: Install pinned Godot and export templates
         run: |
           set -euo pipefail
@@ -77,7 +76,7 @@ jobs:
           godot --version
           timeout 1200 godot --headless --editor --import --path . 2>&1 | tee "$RUNNER_TEMP/import.log"
           if grep -E 'SCRIPT ERROR:|Parse Error:' "$RUNNER_TEMP/import.log"; then exit 1; fi
-      - name: Test character and five animation clips
+      - name: Test original character without deformation
         run: |
           set -euo pipefail
           cd "$GAME_DIR"
@@ -150,7 +149,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $tag = "build-$env:GITHUB_RUN_NUMBER-$env:GITHUB_RUN_ATTEMPT"
-          gh release create $tag dist/The-Last-Calebe.exe dist/SHA256SUMS.txt --target $env:GITHUB_SHA --title "The Last Calebe - Windows x64 V3" --notes "Texturas reduzidas de 8K para 2K/1K, OpenGL Compatibility, altura 1,70 m. Inicialização gráfica testada no Linux e EXE testado em modo headless no Windows." --latest
+          gh release create $tag dist/The-Last-Calebe.exe dist/SHA256SUMS.txt --target $env:GITHUB_SHA --title "The Last Calebe - Original Character V4" --notes "FBX original restaurado byte a byte e validado por SHA-256. Sem rig ou retarget que deformem a malha; movimentação e câmera mantidas, materiais de runtime derivados das texturas originais." --latest
           if ($LASTEXITCODE -ne 0) { throw 'Release publication failed' }
       - uses: actions/upload-artifact@v4
         if: always()
