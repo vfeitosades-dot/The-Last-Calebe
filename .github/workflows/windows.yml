@@ -1,5 +1,10 @@
 name: Build The Last Calebe - Windows EXE
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'tools/fix_character_v2.py'
+      - '.github/workflows/windows.yml'
   release:
     types: [published]
   workflow_dispatch:
@@ -15,14 +20,14 @@ concurrency:
   cancel-in-progress: false
 jobs:
   build:
-    if: github.event_name == 'workflow_dispatch' || startsWith(github.event.release.tag_name, 'source-')
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch' || startsWith(github.event.release.tag_name, 'source-')
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
       GODOT_VERSION: '4.4.1'
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
-      SOURCE_TAG: ${{ github.event.inputs.source_tag || github.event.release.tag_name }}
+      SOURCE_TAG: ${{ github.event.inputs.source_tag || github.event.release.tag_name || 'source-v1' }}
     steps:
       - uses: actions/checkout@v4
       - name: Download complete Godot project
@@ -42,6 +47,7 @@ jobs:
           for clip in idle walk run jump run_jump; do
             test -s "assets/animations/$clip.fbx"
           done
+          python3 "$GITHUB_WORKSPACE/tools/fix_character_v2.py" "$GAME_DIR"
       - name: Install pinned Godot and export templates
         run: |
           set -euo pipefail
@@ -93,7 +99,7 @@ jobs:
         run: |
           set -euo pipefail
           TAG="build-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}"
-          gh release create "$TAG" dist/The-Last-Calebe.exe dist/SHA256SUMS.txt --target "$GITHUB_SHA" --title "The Last Calebe - Windows x64" --notes "Importação, cinco animações e exportação verificadas em modo headless. Teste gráfico manual ainda recomendado." --latest
+          gh release create "$TAG" dist/The-Last-Calebe.exe dist/SHA256SUMS.txt --target "$GITHUB_SHA" --title "The Last Calebe - Windows x64 (Character Fix V2)" --notes "Versão 2: escala FBX normalizada para 1,70 m, rig calibrado, cinco animações e exportação testadas em modo headless. Teste gráfico manual ainda recomendado." --latest
       - uses: actions/upload-artifact@v4
         if: always()
         with:
