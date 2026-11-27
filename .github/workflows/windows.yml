@@ -4,6 +4,7 @@ on:
     branches: [main]
     paths:
       - 'tools/fix_character_v2.py'
+      - 'tools/fix_startup_v3.py'
       - '.github/workflows/windows.yml'
   release:
     types: [published]
@@ -39,6 +40,11 @@ jobs:
           unzip -q "$RUNNER_TEMP/source/Survival-Character-Godot.zip" -d "$RUNNER_TEMP/source"
           test -f "$RUNNER_TEMP/source/Survival-Character/project.godot"
           echo "GAME_DIR=$RUNNER_TEMP/source/Survival-Character" >> "$GITHUB_ENV"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install image processing dependency
+        run: python -m pip install Pillow==11.3.0
       - name: Rebuild and validate FBX
         run: |
           set -euo pipefail
@@ -48,6 +54,7 @@ jobs:
             test -s "assets/animations/$clip.fbx"
           done
           python3 "$GITHUB_WORKSPACE/tools/fix_character_v2.py" "$GAME_DIR"
+          python3 "$GITHUB_WORKSPACE/tools/fix_startup_v3.py" "$GAME_DIR"
       - name: Install pinned Godot and export templates
         run: |
           set -euo pipefail
@@ -77,6 +84,14 @@ jobs:
           timeout 240 godot --headless --path . -- --smoke-test 2>&1 | tee "$RUNNER_TEMP/smoke.log"
           grep -F 'SMOKE_OK' "$RUNNER_TEMP/smoke.log"
           if grep -E 'SCRIPT ERROR:|Parse Error:' "$RUNNER_TEMP/smoke.log"; then exit 1; fi
+      - name: Verify graphics startup in OpenGL compatibility
+        run: |
+          set -euo pipefail
+          cd "$GAME_DIR"
+          if ! command -v xvfb-run >/dev/null; then sudo apt-get update && sudo apt-get install -y xvfb xauth; fi
+          LIBGL_ALWAYS_SOFTWARE=1 timeout 240 xvfb-run -a godot --path . --rendering-method gl_compatibility --audio-driver Dummy --quit-after 30 2>&1 | tee "$RUNNER_TEMP/graphics.log"
+          grep -i 'OpenGL' "$RUNNER_TEMP/graphics.log"
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Segmentation fault|ERR_FILE_CORRUPT' "$RUNNER_TEMP/graphics.log"; then exit 1; fi
       - name: Export standalone Windows EXE
         run: |
           set -euo pipefail
@@ -95,11 +110,6 @@ jobs:
           name: The-Last-Calebe-Windows
           path: dist/
           if-no-files-found: error
-      - name: Publish verified Windows build
-        run: |
-          set -euo pipefail
-          TAG="build-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}"
-          gh release create "$TAG" dist/The-Last-Calebe.exe dist/SHA256SUMS.txt --target "$GITHUB_SHA" --title "The Last Calebe - Windows x64 (Character Fix V2)" --notes "Versão 2: escala FBX normalizada para 1,70 m, rig calibrado, cinco animações e exportação testadas em modo headless. Teste gráfico manual ainda recomendado." --latest
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -108,4 +118,40 @@ jobs:
             ${{ runner.temp }}/import.log
             ${{ runner.temp }}/smoke.log
             ${{ runner.temp }}/export.log
+            ${{ runner.temp }}/graphics.log
+          if-no-files-found: ignore
+
+  test-and-release:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: The-Last-Calebe-Windows
+          path: dist
+      - name: Verify actual exported Windows executable
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $exe = (Resolve-Path 'dist/The-Last-Calebe.exe').Path
+          $log = Join-Path $PWD 'windows-smoke.log'
+          $proc = Start-Process -FilePath $exe -WorkingDirectory (Split-Path $exe) -ArgumentList @('--headless','--log-file',"`"$log`"",'--','--smoke-test') -PassThru
+          if (-not $proc.WaitForExit(240000)) { $proc.Kill(); throw 'Windows executable startup timed out' }
+          if (Test-Path $log) { Get-Content $log }
+          if ($proc.ExitCode -ne 0) { throw "Windows exit code: $($proc.ExitCode)" }
+          if (!(Test-Path $log) -or !(Select-String -Path $log -Pattern 'SMOKE_OK' -Quiet)) { throw 'Windows smoke test did not finish' }
+          if (Select-String -Path $log -Pattern 'SCRIPT ERROR:|Parse Error:' -Quiet) { throw 'Script error on Windows' }
+      - name: Publish verified Windows build
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tag = "build-$env:GITHUB_RUN_NUMBER-$env:GITHUB_RUN_ATTEMPT"
+          gh release create $tag dist/The-Last-Calebe.exe dist/SHA256SUMS.txt --target $env:GITHUB_SHA --title "The Last Calebe - Windows x64 V3" --notes "Texturas reduzidas de 8K para 2K/1K, OpenGL Compatibility, altura 1,70 m. Inicialização gráfica testada no Linux e EXE testado em modo headless no Windows." --latest
+          if ($LASTEXITCODE -ne 0) { throw 'Release publication failed' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-startup-log
+          path: windows-smoke.log
           if-no-files-found: ignore
