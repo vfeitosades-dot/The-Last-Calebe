@@ -45,15 +45,18 @@ def separate(v,tri):
     return arm.astype('f4'),label,cut,loops
 
 def optimize(pos,norm,uv,joints,weights,indices,orig_ids,labels,loops,cut):
+    """Keep every original surface face except the verified hand/jeans bridges.
+    No voxel clustering, face deduplication, UV quantization or vertex averaging."""
     idx=indices.reshape(-1,3)
-    keep=idx[~cut].reshape(-1)
+    keep=idx[~cut].copy()
     first=np.full(int(orig_ids.max())+1,-1,dtype=np.int64)
     first[orig_ids]=np.arange(len(orig_ids))
-    # Close the separated surfaces with local caps. Only hidden contact surfaces are new.
     pp=[pos];nn=[norm];tt=[uv];jj=[joints];ww=[weights];ii=[keep]
-    group=[labels[orig_ids].astype(np.int32)]
-    count=len(pos)
-    for no,loop in enumerate(loops):
+    # Audit geometric edge topology independently of UV splits.
+    original=orig_ids[idx]
+    repaired=[original[~cut]]
+    count=len(pos);next_id=int(orig_ids.max())+1
+    for loop in loops:
         ring=first[loop];assert (ring>=0).all()
         p=pos[ring];center=p.mean(0)
         n=np.cross(p-center,np.roll(p,-1,axis=0)-center).sum(0)
@@ -61,29 +64,33 @@ def optimize(pos,norm,uv,joints,weights,indices,orig_ids,labels,loops,cut):
         mid=ring[np.argmin(np.linalg.norm(p-center,axis=1))]
         pp.append(np.vstack([p,center]))
         nn.append(np.tile(n,(len(ring)+1,1)))
-        # A small cap samples its own adjacent material, not the opposite garment.
         tt.append(np.vstack([uv[ring],uv[mid]]))
         jj.append(np.vstack([joints[ring],joints[mid]]))
         ww.append(np.vstack([weights[ring],weights[mid]]))
-        k=np.arange(count,count+len(ring));ii.append(np.column_stack([k,np.roll(k,-1),np.full(len(k),count+len(ring))]).ravel())
-        group.append(np.full(len(ring)+1,2+no,dtype=np.int32));count+=len(ring)+1
-    p=np.concatenate(pp);n=np.concatenate(nn);t=np.concatenate(tt);j=np.concatenate(jj);w=np.concatenate(ww);f=np.concatenate(ii).reshape(-1,3);g=np.concatenate(group)
-    # Quantize spatial and UV coordinates together so UV seams and detached limbs stay separate.
-    # 6.7 mm cells at human scale, retaining small features via UV discontinuities.
-    key=np.column_stack([np.floor(p/.0067).astype('i4'),np.floor(t*256).astype('i4'),g])
-    _,iv=np.unique(key,axis=0,return_inverse=True)
-    N=int(iv.max())+1;num=np.bincount(iv,minlength=N).astype('f4')
-    def average(a):
-        out=np.zeros((N,a.shape[1]),'f4');np.add.at(out,iv,a);return out/num[:,None]
-    p=average(p);n=average(n);n/=np.maximum(np.linalg.norm(n,axis=1,keepdims=True),1e-9);t=average(t)
-    dense=np.zeros((N,22),'f4')
-    for k in range(4):np.add.at(dense,(iv,j[:,k]),w[:,k])
-    j=np.argsort(dense,axis=1)[:,-4:][:,::-1]
-    w=np.take_along_axis(dense,j,axis=1);w/=w.sum(1,keepdims=True)
-    f=iv[f];f=f[(f[:,0]!=f[:,1])&(f[:,1]!=f[:,2])&(f[:,0]!=f[:,2])]
-    # Remove duplicate faces while preserving the original winding.
-    _,u=np.unique(np.sort(f,axis=1),axis=0,return_index=True);f=f[np.sort(u)]
-    assert len(f)<650000 and len(f)>100000
+        k=np.arange(count,count+len(ring))
+        ii.append(np.column_stack([k,np.roll(k,-1),np.full(len(k),count+len(ring))]))
+        repaired.append(np.column_stack([loop,np.roll(loop,-1),np.full(len(loop),next_id)]))
+        count+=len(ring)+1;next_id+=1
+    def open_edges(faces):
+        stride=np.uint64(next_id+1)
+        edges=[]
+        for a,b in [(0,1),(1,2),(2,0)]:
+            x=faces[:,a].astype(np.uint64);y=faces[:,b].astype(np.uint64)
+            edges.append(np.minimum(x,y)*stride+np.maximum(x,y))
+        keys,counts=np.unique(np.concatenate(edges),return_counts=True)
+        return keys[counts==1]
+    before=open_edges(original);after=open_edges(np.concatenate(repaired))
+    added=np.setdiff1d(after,before,assume_unique=True)
+    assert len(added)==0,('new open edges',len(added))
+    p=np.concatenate(pp);n=np.concatenate(nn);t=np.concatenate(tt)
+    j=np.concatenate(jj);w=np.concatenate(ww);faces=np.concatenate(ii)
+    # Verify full-resolution original geometry and UVs are byte-for-byte unchanged.
+    assert np.array_equal(p[:len(pos)],pos) and np.array_equal(t[:len(uv)],uv)
+    assert np.array_equal(faces[:len(keep)],keep)
+    assert len(faces)==len(idx)-int(cut.sum())+sum(map(len,loops))
     assert np.isfinite(p).all() and np.max(np.abs(w.sum(1)-1))<1e-5
-    print('OPTIMIZED_MESH',len(p),'vertices',len(f),'triangles',flush=True)
-    return p,n,t,j,w,f.ravel()
+    print('SURFACE_QA original_faces=',len(idx),'retained=',len(keep),
+          'cap_faces=',sum(map(len,loops)),'original_open_edges=',len(before),
+          'repaired_open_edges=',len(after),'new_open_edges=',len(added),flush=True)
+    print('FULL_RES_MESH',len(p),'vertices',len(faces),'triangles',flush=True)
+    return p,n,t,j,w,faces.ravel()
