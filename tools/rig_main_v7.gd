@@ -176,10 +176,10 @@ func build_world() -> void:
 	var wood := material(Color(0.37,0.24,0.15))
 	# One continuous collision surface; details are flush and never create tiny bumps.
 	block(Vector3(0,-0.18,0),Vector3(80,0.36,80),grass)
-	block(Vector3(0,-0.023,0),Vector3(30,0.04,30),concrete,false)
+	block(Vector3(0,-0.019,0),Vector3(30,0.04,30),concrete,false)
 	for k in range(-7,8):
-		block(Vector3(k*2.0,0.001,0),Vector3(0.018,0.002,30),curb,false)
-		block(Vector3(0,0.002,k*2.0),Vector3(30,0.002,0.018),curb,false)
+		block(Vector3(k*2.0,0.003,0),Vector3(0.018,0.002,30),curb,false)
+		block(Vector3(0,0.004,k*2.0),Vector3(30,0.002,0.018),curb,false)
 	# Marked running lane, with safe level surface.
 	block(Vector3(0,0.001,-11),Vector3(29,0.004,5),asphalt,false)
 	for x in range(-12,13,4):
@@ -210,7 +210,7 @@ func build_world() -> void:
 			add_child(crown)
 			crown.position = Vector3(x,3.2,z)
 	# A small training platform (solid, without overlapping physics shapes).
-	block(Vector3(-10,0.12,7),Vector3(3.6,0.24,3.0),curb)
+	block(Vector3(-10,0.12,6.2),Vector3(3.6,0.24,1.4),curb)
 	block(Vector3(-10,0.25,7.7),Vector3(3.6,0.50,1.6),dark)
 	var sign := Label3D.new()
 	sign.text = "CALEBE  /  LOCOMOTION LAB"
@@ -328,10 +328,12 @@ func update_camera(dt: float) -> void:
 	var fwd := Vector3(sin(camera_yaw),0,cos(camera_yaw))
 	var target := body.position+Vector3(0,1.05,0)
 	var position_wanted := target-fwd*(3.3*cos(pitch))+Vector3(0,0.55+3.3*sin(pitch),0)
-	var query := PhysicsRayQueryParameters3D.create(target,position_wanted,1)
-	query.exclude = [body.get_rid()]
-	var hit := get_world_3d().direct_space_state.intersect_ray(query)
-	if not hit.is_empty():
-		position_wanted = (hit.position as Vector3)+(target-(hit.position as Vector3)).normalized()*0.15
+	if dt<1.0:
+		var query := PhysicsRayQueryParameters3D.create(target,position_wanted,1)
+		query.exclude = [body.get_rid()]
+		var hit := get_world_3d().direct_space_state.intersect_ray(query)
+		if not hit.is_empty():
+			var hit_pos: Vector3 = hit["position"]
+			position_wanted = hit_pos+(target-hit_pos).normalized()*0.15
 	cam.global_position = position_wanted if dt>=1.0 else cam.global_position.lerp(position_wanted,1.0-exp(-18.0*dt))
 	cam.look_at(target,Vector3.UP)
