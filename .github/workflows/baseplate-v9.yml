@@ -35,10 +35,21 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          & ./project/COMPILAR.ps1
-          if (!(Test-Path project/build/Menina-Baseplate.exe)) { throw 'EXE missing' }
-          if (!(Select-String -Path project/exe-smoke.log -Pattern 'SMOKE_OK' -Quiet)) { throw 'Windows startup failed' }
-          Get-Content project/exe-smoke.log
+          $root = (Resolve-Path './project').Path
+          Push-Location
+          try {
+            & (Join-Path $root 'COMPILAR.ps1')
+          } finally {
+            Pop-Location
+          }
+          $exe = Join-Path $root 'build/Menina-Baseplate.exe'
+          $log = Join-Path $root 'exe-smoke.log'
+          if (!(Test-Path -LiteralPath $exe -PathType Leaf)) { throw "EXE missing at $exe" }
+          if (!(Test-Path -LiteralPath $log) -or !(Select-String -LiteralPath $log -Pattern 'SMOKE_OK' -Quiet)) { throw 'Windows startup failed' }
+          Get-Content -LiteralPath $log
+          Write-Host "Verified executable: $exe"
+          Get-Item -LiteralPath $exe | Select-Object Name,Length
+          Get-FileHash -LiteralPath $exe -Algorithm SHA256
       - uses: actions/upload-artifact@v4
         with:
           name: Menina-Baseplate-Windows
