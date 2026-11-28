@@ -166,7 +166,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: The-Last-Calebe-Windows
+          name: The-Last-Calebe-Rig-V6-Windows
           path: dist
       - name: Verify actual exported Windows executable
         shell: pwsh
