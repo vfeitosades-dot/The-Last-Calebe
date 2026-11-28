@@ -1,5 +1,9 @@
 name: Baseplate - 166 animations - Windows
 on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/baseplate-v9.yml'
   release:
     types: [published]
   workflow_dispatch:
@@ -7,7 +11,7 @@ permissions:
   contents: write
 jobs:
   build:
-    if: github.event_name == 'workflow_dispatch' || github.event.release.tag_name == 'source-baseplate-v9'
+    if: github.event_name != 'release' || github.event.release.tag_name == 'source-baseplate-v9'
     runs-on: windows-latest
     timeout-minutes: 40
     env:
@@ -18,8 +22,11 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          gh release download source-baseplate-v9 --pattern 'Menina_Baseplate_Godot.zip' --dir .
-          if ($LASTEXITCODE -ne 0) { throw 'Source ZIP is missing' }
+          $url = 'https://d2ol7oe51mr4n9.cloudfront.net/user_3LvtRmhSo06EYN2PQuC8LHpIySR/eb1c580d-5394-4445-8007-10755595fdf7.zip'
+          curl.exe --fail --location --retry 3 $url -o Menina_Baseplate_Godot.zip
+          if ($LASTEXITCODE -ne 0) { throw 'Source ZIP download failed' }
+          $zipHash = (Get-FileHash Menina_Baseplate_Godot.zip -Algorithm SHA256).Hash.ToLower()
+          if ($zipHash -ne '94cf6822c6a7777f80dd413b061a3c76b4e59c7bfc8ff9e64ce653783a5f24f4') { throw 'Source ZIP mismatch' }
           Expand-Archive -Path Menina_Baseplate_Godot.zip -DestinationPath project
           if (!(Test-Path project/project.godot)) { throw 'Project missing' }
           $hash = (Get-FileHash project/assets/menina.glb -Algorithm SHA256).Hash.ToLower()
