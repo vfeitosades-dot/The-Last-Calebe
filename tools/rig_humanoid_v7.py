@@ -256,9 +256,9 @@ for clip in clips:
     # Loop only locomotion; blend the first and last samples gently for a continuous loop.
     loop=clip in ['idle','walking','running','left strafe walking','right strafe walking','left strafe','right strafe']
     timeidx=acc(t.astype('<f4'),'SCALAR',5126,bounds=True)
-    a={'name':clip.replace(' ','_'),'samplers':[],'channels':[]}
+    animation={'name':clip.replace(' ','_'),'samplers':[],'channels':[]}
     def channel(node,path,values,typ):
-        o=acc(values.astype('<f4'),typ,5126);k=len(a['samplers']);a['samplers'].append({'input':timeidx,'output':o,'interpolation':'LINEAR'});a['channels'].append({'sampler':k,'target':{'node':node,'path':path}})
+        o=acc(values.astype('<f4'),typ,5126);k=len(animation['samplers']);animation['samplers'].append({'input':timeidx,'output':o,'interpolation':'LINEAR'});animation['channels'].append({'sampler':k,'target':{'node':node,'path':path}})
     for j in range(J):
         q=R.from_matrix(lr[:,j]).as_quat()
         for f in range(1,len(q)):
@@ -268,15 +268,15 @@ for clip in clips:
             endq=q[0] if np.dot(q[-1],q[0])>=0 else -q[0]
             n=max(2,min(8,len(q)//5))
             for k in range(n):
-                a=(k+1)/n; q[-n+k]=unit(q[-n+k]*(1-a)+endq*a)
+                blend=(k+1)/n; q[-n+k]=unit(q[-n+k]*(1-blend)+endq*blend)
         assert np.isfinite(q).all()
         channel(j+2,'rotation',q,'VEC4')
     if loop:
         n=max(2,min(8,len(trans)//5))
         for k in range(n):
-            a=(k+1)/n;trans[-n+k]=trans[-n+k]*(1-a)+trans[0]*a
+            blend=(k+1)/n;trans[-n+k]=trans[-n+k]*(1-blend)+trans[0]*blend
     channel(2,'translation',trans,'VEC3')
-    doc['animations'].append(a);print('CLIP',clip,'frames',len(t),'seconds',round(float(t[-1]),2),flush=True)
+    doc['animations'].append(animation);print('CLIP',clip,'frames',len(t),'seconds',round(float(t[-1]),2),flush=True)
 doc['buffers'][0]['byteLength']=len(buf)
 j=json.dumps(doc,separators=(',',':')).encode();j+=b' '*((-len(j))%4);buf.extend(b'\0'*((-len(buf))%4))
 with out.open('wb') as f:
